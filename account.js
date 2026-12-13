@@ -11,13 +11,15 @@
   const form = byId('access-form')
   const email = byId('email')
   const password = byId('password')
+  const remember = byId('remember')
   const reveal = byId('reveal')
   const canSignIn = window.isSecureContext && window.top === window.self
   const message = byId('message')
   const plusButtons = document.querySelectorAll('[data-plus]')
   const welcome = byId('account-intro').textContent
-  let access = '', plan = ''
-  let expiry, pending
+  const sessionKey = 'tidepool.session.v1'
+  let session = null, saved = false, plan = ''
+  let expiry, pending, downloadRequest
 
   // Mac user agents can say "Intel" even on Apple silicon. Prefer an explicit
   // browser architecture hint when available and always allow a manual choice.
@@ -157,9 +159,9 @@
 
   function render() {
     setPrimary()
-    const member = Boolean(access)
+    const member = Boolean(session)
     const plus = plan === 'Plus'
-    const label = member ? plan || 'Account' : 'Sign in'
+    const label = member ? plan || (pending ? 'Checking…' : 'Account') : 'Sign in'
     byId('account-label').textContent = label
     byId('account-label').parentElement.setAttribute('aria-label', plan ? 'Open Tidepool ' + plan + ' account' : label)
     byId('account-title').textContent = member ? (plan ? 'Tidepool ' + plan : 'Your account')
@@ -170,6 +172,9 @@
         : 'Refresh access to check which edition is available.')
       : welcome
     byId('identity').textContent = member ? email.value : ''
+    byId('session-note').textContent = !member ? 'On a shared computer, turn this off.'
+      : saved ? 'You’ll stay signed in on this device.'
+        : 'This sign-in lasts until you leave or reload this page.'
     byId('member').hidden = !member
     byId('account-hint').hidden = member
     byId('free-download').hidden = plus
@@ -185,9 +190,10 @@
   }
 
   function setBusy(value) {
-    for (const button of dialog.querySelectorAll('button:not(.close)')) button.disabled = value
+    for (const button of dialog.querySelectorAll('button:not(.close, #logout)')) button.disabled = value
     dialog.querySelector('.platform-select').disabled = value
     email.readOnly = password.readOnly = value
+    remember.disabled = value
     dialog.setAttribute('aria-busy', String(value))
   }
 
@@ -199,10 +205,63 @@
     message.textContent = ''
   }
 
-  function clearSession() {
+  function clearSession(forget = false) {
     cancel()
     clearTimeout(expiry)
-    access = plan = email.value = ''
+    if (forget && saved && readSaved()?.refresh === session.refresh) {
+      try { localStorage.removeItem(sessionKey) } catch { /* Storage is blocked. */ }
+    }
+    session = null
+    saved = false
+    plan = email.value = ''
+    render()
+  }
+
+  const validToken = value => typeof value === 'string' && /^[\x21-\x7e]{1,16384}$/.test(value)
+
+  function readSaved() {
+    if (!canSignIn) return null
+    try {
+      const raw = localStorage.getItem(sessionKey)
+      if (!raw) return null
+      const item = JSON.parse(raw)
+      if (validToken(item?.access) && validToken(item.refresh) && Number.isSafeInteger(item.expiresAt)) {
+        return {access:item.access, refresh:item.refresh, expiresAt:item.expiresAt}
+      }
+    } catch { /* Malformed session or browser storage disabled. */ }
+    try { localStorage.removeItem(sessionKey) } catch { /* Sign-in still works in memory. */ }
+    return null
+  }
+
+  function acceptSession(result, persist) {
+    if (!validToken(result?.access_token) || !validToken(result.refresh_token) ||
+        !Number.isFinite(result.expires_in) || result.expires_in <= 0) throw Error()
+    // Keep only the two Supabase tokens and their renewal time. Account
+    // identity and Plus access always come from the authenticated status call.
+    session = {
+      access: result.access_token, refresh: result.refresh_token,
+      expiresAt: Date.now() + Math.floor(Math.min(3600, result.expires_in) * 1000)
+    }
+    saved = false
+    if (persist) {
+      try {
+        localStorage.setItem(sessionKey, JSON.stringify(session))
+        saved = true
+      } catch {
+        try { localStorage.removeItem(sessionKey) } catch { /* Memory only. */ }
+      }
+    }
+  }
+
+  function restore() {
+    const current = readSaved()
+    if (session && (!saved || (current?.refresh === session.refresh && current.access === session.access))) return
+    if (!current && !session) return
+    clearSession()
+    if (!current) return
+    session = current
+    saved = true
+    checkAccess()
     render()
   }
 
@@ -234,15 +293,15 @@
       if (pending === controller) message.textContent = ''
     } catch (status) {
       if (pending !== controller) return
-      if (status === 401 && access) {
-        clearSession()
+      if (status === 401 && session) {
+        clearSession(true)
         message.textContent = 'Session expired. Please sign in again.'
-        email.focus()
+        if (dialog.open) email.focus()
         return
       }
-      if (status === 403 && access) plan = ''
+      if (status === 403 || action === statusCheck) plan = ''
       message.textContent = status === 429 ? 'Please wait a minute before trying again.'
-        : access && !plan ? 'Refresh access to check which edition is available.'
+        : session && !plan ? 'Refresh access to check which edition is available.'
           : fallback
     } finally {
       clearTimeout(timeout)
@@ -250,19 +309,69 @@
         pending = null
         setBusy(false)
         render()
-        if (dialog.open && !access) {
+        if (dialog.open && !session) {
           password.focus()
-        } else if (dialog.open && access) {
+        } else if (dialog.open && session) {
           byId(plan === 'Plus' ? 'plus-download' : plan ? 'free-download' : 'refresh').focus()
         }
       }
     }
   }
 
-  async function status(signal) {
-    const state = await post(account, {action: 'status'}, signal, access)
+  async function renew(signal) {
+    // Supabase rotates refresh tokens. Only one tab should redeem a token,
+    // and a late response must never undo a sign-out or account change.
+    const refresh = session.refresh
+    function stillCurrent() {
+      signal.throwIfAborted()
+      if (saved && readSaved()?.refresh !== refresh) {
+        restore()
+        throw Error()
+      }
+    }
+    async function rotate() {
+      stillCurrent()
+      let result
+      try {
+        result = await post('/auth/v1/token?grant_type=refresh_token', {refresh_token:refresh}, signal)
+      } catch (error) {
+        stillCurrent()
+        if ([400, 401, 403].includes(error)) throw 401
+        throw error
+      }
+      stillCurrent()
+      acceptSession(result, saved)
+    }
+    if (saved && navigator.locks) await navigator.locks.request(sessionKey, {signal}, rotate)
+    else await rotate()
+  }
+
+  async function accountRequest(action, signal) {
+    const request = () => post(account, {action}, signal, session.access)
+    if (session.expiresAt > Date.now() + 30000) {
+      try { return await request() } catch (error) {
+        if (error !== 401) throw error
+      }
+    }
+    await renew(signal)
+    signal.throwIfAborted()
+    return request()
+  }
+
+  async function statusCheck(signal) {
+    const state = await accountRequest('status', signal)
+    signal.throwIfAborted()
     if (typeof state?.plus !== 'boolean') throw Error()
+    if (typeof state.email === 'string') email.value = state.email
     plan = state.plus && (state.owner === true || state.subscribed === true) ? 'Plus' : 'Free'
+    clearTimeout(expiry)
+    expiry = setTimeout(() => {
+      if (!document.hidden) checkAccess()
+    }, Math.max(15000, session.expiresAt - Date.now() - 30000))
+  }
+
+  function checkAccess() {
+    if (session) perform(statusCheck, 'Checking access…', 'Could not check access. Please try again.')
   }
 
   function open() {
@@ -272,7 +381,7 @@
       message.textContent = 'Open tidepool.justloofy.dev directly to sign in.'
       return
     }
-    if (!access) email.focus()
+    if (!session) email.focus()
     else byId(plan === 'Plus' ? 'plus-download' : 'refresh').focus()
   }
 
@@ -290,11 +399,12 @@
   reveal.addEventListener('click', () => showPassword(password.type === 'password'))
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) showPassword(false)
+    else if (session && (!plan || session.expiresAt <= Date.now() + 30000)) checkAccess()
   })
 
   form.addEventListener('submit', event => {
     event.preventDefault()
-    if (!canSignIn || !dialog.open || access || pending) {
+    if (!canSignIn || !dialog.open || session || pending) {
       clearPassword()
       return
     }
@@ -307,26 +417,20 @@
       clearPassword()
       const result = await request
       signal.throwIfAborted()
-      if (typeof result?.access_token !== 'string' || !result.access_token || !(result.expires_in > 0)) throw Error()
-      access = result.access_token
-      expiry = setTimeout(() => {
-        clearSession()
-        if (dialog.open) {
-          message.textContent = 'Your session has expired. Please sign in again.'
-          email.focus()
-        }
-      }, Math.min(result.expires_in, 3600) * 1000)
+      acceptSession(result, remember.checked)
       render()
-      await status(signal)
+      await statusCheck(signal)
     }, 'Signing in…', 'Could not sign in. Check your email and password and try again.')
   })
 
   function download() {
     open()
-    if (plan !== 'Plus' || !access) return
+    if (plan !== 'Plus' || !session) return
     const target = platforms[selected]
     perform(async signal => {
-      const result = await post(account, {action: 'installer'}, signal, access)
+      downloadRequest = signal
+      const result = await accountRequest('installer', signal)
+      signal.throwIfAborted()
       // The server authorizes the canonical Windows URL. Only the filename
       // may change, from our own fixed list. Ignore all other destinations.
       if (result?.url !== release + platforms.windows.plus) throw Error()
@@ -337,23 +441,23 @@
   for (const button of document.querySelectorAll('[data-account]')) button.addEventListener('click', open)
   for (const button of plusButtons) button.addEventListener('click', download)
   byId('plus-download').addEventListener('click', download)
-  byId('refresh').addEventListener('click', () => {
-    perform(status, 'Checking access…', 'Could not check access. Please try again.')
-  })
+  byId('refresh').addEventListener('click', checkAccess)
   byId('logout').addEventListener('click', () => {
-    const token = access
-    clearSession()
+    const token = session?.access
+    clearSession(true)
     email.focus()
     if (token) {
       post('/auth/v1/logout?scope=local', {}, AbortSignal.timeout(10000), token).catch(() => {
-        if (dialog.open && !access && !pending) message.textContent = 'Signed out here. The server could not confirm sign-out.'
+        if (dialog.open && !session && !pending) message.textContent = 'Signed out here. The server could not confirm sign-out.'
       })
     }
   })
   function dismiss() {
-    // Abort synchronously, before a pending login can complete on a closed dialog.
-    if (access) cancel()
-    else clearSession()
+    // Cancel an unfinished login or download, but let token rotation and
+    // edition checks finish even when the account panel is closed.
+    if (!session) clearSession()
+    else if (pending && pending.signal === downloadRequest) cancel()
+    else if (!pending) message.textContent = ''
     dialog.close()
   }
   byId('dismiss').addEventListener('click', dismiss)
@@ -361,6 +465,12 @@
     event.preventDefault()
     dismiss()
   })
-  window.addEventListener('pagehide', clearSession)
+  window.addEventListener('storage', event => {
+    if (event.key === sessionKey || event.key === null) restore()
+  })
+  window.addEventListener('online', () => { if (!plan) checkAccess() })
+  window.addEventListener('pagehide', () => clearSession())
+  window.addEventListener('pageshow', event => { if (event.persisted) restore() })
   render()
+  restore()
 })()
