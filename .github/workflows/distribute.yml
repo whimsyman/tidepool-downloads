@@ -1,6 +1,12 @@
 name: Publish verified installers
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed desktop release to publish
+        type: string
+        default: v2.4.1
+        required: true
 permissions:
   contents: write
 jobs:
@@ -44,11 +50,23 @@ jobs:
           PY
       - name: Publish desktop downloads
         env:
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -eu
-          test "$(gh release view v2.4.0 --json isDraft --jq '.isDraft')" = true
-          gh release upload v2.4.0 prepared/* --clobber
-          test "$(gh release view v2.4.0 --json assets --jq '[.assets[] | select(.state=="uploaded")]|length')" = 16
-          gh release edit v2.4.0 --draft=false --latest
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" --json isDraft --jq '.isDraft')" = true
+          gh release download "$TAG" --pattern tidepool-update.json
+          python3 - <<'PY'
+          import json, pathlib, hashlib, os
+          meta=json.loads(pathlib.Path('tidepool-update.json').read_text())
+          assert ('v'+meta['version'])==os.environ['TAG'] and len(meta['files'])==8 and meta['signature']
+          for path in pathlib.Path('prepared').iterdir():
+              if path.suffix=='.sha256': continue
+              with path.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
+              assert meta['files'][path.name]=={'size':path.stat().st_size,'sha256':digest}
+          PY
+          gh release upload "$TAG" prepared/* --clobber
+          test "$(gh release view "$TAG" --json assets --jq '[.assets[] | select(.state=="uploaded")]|length')" = 17
+          gh release edit "$TAG" --draft=false --latest
