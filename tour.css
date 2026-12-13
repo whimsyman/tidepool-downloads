@@ -1,0 +1,25 @@
+/* A single moving indicator keeps the active tab clear on touch and keyboard. */
+.toolbar{padding-inline:10px 14px;gap:8px}
+.toolbar nav{isolation:isolate;position:relative;gap:4px;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.toolbar nav::-webkit-scrollbar{display:none}
+.toolbar nav a{flex:none;padding-inline:13px;min-height:48px;justify-content:center;white-space:nowrap;touch-action:manipulation;outline:0;transition:color .15s ease}
+.toolbar nav a::before{content:'';position:absolute;z-index:-1;inset:7px 1px;border-radius:8px;transition:background .16s ease}
+.toolbar nav a[aria-current]::after{display:none}
+.toolbar nav a[aria-current]::before{background:#5ee7c411}
+.toolbar nav a:hover::before{background:#60eac11b}
+.toolbar nav a:focus-visible::before{box-shadow:inset 0 0 0 2px var(--mint)}
+.toolbar nav a:active::before{background:#60eac12e}
+.tab-line{position:absolute;bottom:0;height:2px;left:0;pointer-events:none;transition:transform .21s cubic-bezier(.22,.84,.25,1),width .18s ease;background:var(--mint);border-radius:2px}
+.screen{position:relative}
+.screen .outgoing{position:absolute;inset:0;pointer-events:none;background:#0b0e14}
+.zoom{flex-shrink:0}
+@media(max-width:760px){
+  .toolbar{padding-inline:6px;gap:4px}
+  .toolbar nav{justify-content:flex-start;gap:0}
+  .toolbar nav a{flex:1 0 auto;padding-inline:8px;min-height:46px;font-size:12px}
+}
+@media(max-width:460px){
+  .toolbar nav a{font-size:11.5px;padding-inline:6px}
+  .toolbar #zoom{display:none}
+}
+@media(prefers-reduced-motion:reduce){.toolbar nav a,.toolbar nav a::before,.tab-line{transition:none}}

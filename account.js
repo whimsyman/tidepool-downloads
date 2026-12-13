@@ -5,7 +5,7 @@
   const project = 'https://ktxtutnhtgagjdiuooed.supabase.co'
   const apikey = 'sb_publishable_e2pzFk4JNAMLlDv15T4Jzg_SbwPXtEd'
   const account = '/functions/v1/account'
-  const installer = 'https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool-Plus-Setup.exe'
+  const release = 'https://github.com/whimsyman/tidepool-downloads/releases/latest/download/'
   const byId = id => document.getElementById(id)
   const dialog = byId('account')
   const form = byId('access-form')
@@ -17,11 +17,83 @@
   let access = '', plan = '', emailSent = false
   let expiry, pending
 
+  // Mac user agents can say "Intel" even on Apple silicon. Prefer an explicit
+  // browser architecture hint when available and always allow a manual choice.
+  const platforms = {
+    windows: {name:'Windows', os:'windows', type:'Windows x64', free:'Tidepool-Setup.exe', plus:'Tidepool-Plus-Setup.exe'},
+    mac: {name:'macOS', os:'mac', type:'Mac · Apple silicon', free:'Tidepool-arm64.dmg', plus:'Tidepool-Plus-arm64.dmg'},
+    intel: {name:'macOS', os:'mac', type:'Mac · Intel', free:'Tidepool-x64.dmg', plus:'Tidepool-Plus-x64.dmg'},
+    linux: {name:'Linux', os:'linux', type:'Linux x64', free:'Tidepool.AppImage', plus:'Tidepool-Plus.AppImage'}
+  }
+  const selectors = document.querySelectorAll('.platform-select')
+  const hero = byId('hero-download')
+  let selected = 'windows'
+  let manual = false
+
+  function choose(key) {
+    if (!Object.hasOwn(platforms, key)) return
+    const target = platforms[key]
+    selected = key
+    for (const icon of hero.querySelectorAll('[data-os]')) icon.toggleAttribute('hidden', icon.dataset.os !== target.os)
+    for (const select of selectors) select.value = key
+    for (const link of document.querySelectorAll('[data-free]')) link.href = release + target.free
+    for (const label of document.querySelectorAll('[data-download-label]')) label.textContent = 'Download Free for ' + target.name
+    for (const step of document.querySelectorAll('[data-guide]')) step.hidden = step.dataset.guide !== target.os
+    byId('file-type').textContent = target.type
+    if (target.os === 'mac') byId('mac-file').textContent = target.free
+    setPrimary()
+    byId('plus-file').textContent = target.plus
+    byId('plus-download').textContent = 'Download Plus for ' + target.name
+  }
+
+  function setPrimary() {
+    const target = platforms[selected]
+    const plus = plan === 'Plus'
+    hero.href = plus ? '#account' : release + target.free
+    byId('hero-label').textContent = (plus ? 'Download Plus for ' : 'Download for ') + target.name
+    byId('checksum').href = release + (plus ? target.plus : target.free) + '.sha256'
+  }
+
+  hero.addEventListener('click', event => {
+    if (plan !== 'Plus') return
+    event.preventDefault()
+    download()
+  })
+
+  async function detectPlatform() {
+    const ua = navigator.userAgent
+    if (/Android|iPad|iPhone|iPod|CrOS/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+      // The website has desktop downloads only. Keep the platform chooser
+      // visible to visitors downloading for a different computer.
+      choose('windows')
+    } else if (/Macintosh|Mac OS X/i.test(ua)) {
+      choose('mac')
+      try {
+        const info = await navigator.userAgentData?.getHighEntropyValues?.(['architecture'])
+        if (!manual && /^x86/i.test(info?.architecture)) choose('intel')
+      } catch { /* If hints are unavailable the Mac chip selector stays visible. */ }
+    } else {
+      choose(/Linux/i.test(ua) ? 'linux' : 'windows')
+    }
+  }
+  for (const control of selectors) {
+    control.hidden = false
+    control.addEventListener('change', () => {
+      manual = true
+      choose(control.value)
+    })
+  }
+  document.querySelector('.system').hidden = false
+  document.querySelector('[href="#mac-help"]').addEventListener('click', () => { byId('mac-help').open = true })
+  detectPlatform()
+
   function render() {
+    setPrimary()
     const member = Boolean(access)
     const plus = plan === 'Plus'
     const label = member ? plan || 'Account' : 'Sign in'
     byId('account-label').textContent = label
+    byId('account-label').parentElement.setAttribute('aria-label', plan ? 'Open Tidepool ' + plan + ' account' : label)
     byId('account-title').textContent = member ? (plan ? 'Tidepool ' + plan : 'Your account')
       : emailSent ? 'Check your email' : 'Sign in to Tidepool'
     byId('account-intro').textContent = member ? (plus
@@ -48,6 +120,7 @@
 
   function setBusy(value) {
     for (const button of dialog.querySelectorAll('button:not(.close)')) button.disabled = value
+    dialog.querySelector('.platform-select').disabled = value
     email.readOnly = code.readOnly = value
     dialog.setAttribute('aria-busy', String(value))
   }
@@ -107,7 +180,12 @@
         pending = null
         setBusy(false)
         render()
-        if (emailSent && !access) code.focus()
+        if (emailSent && !access) {
+          code.focus()
+          code.select()
+        } else if (dialog.open && access) {
+          byId(plan === 'Plus' ? 'plus-download' : plan ? 'free-download' : 'refresh').focus()
+        }
       }
     }
   }
@@ -120,12 +198,17 @@
 
   function open() {
     if (!dialog.open) dialog.showModal()
+    if (window.top !== window.self) {
+      form.hidden = true
+      message.textContent = 'Open tidepool.justloofy.dev directly to sign in.'
+      return
+    }
     if (!access) (emailSent ? code : email).focus()
     else byId(plan === 'Plus' ? 'plus-download' : 'refresh').focus()
   }
 
   function send() {
-    if (!email.validity.valid || access) return
+    if (window.top !== window.self || !email.validity.valid || access) return
     code.value = ''
     perform(async signal => {
       await post('/auth/v1/otp', {email: email.value, create_user: false}, signal)
@@ -158,11 +241,13 @@
   function download() {
     open()
     if (plan !== 'Plus' || !access) return
+    const target = platforms[selected]
     perform(async signal => {
       const result = await post(account, {action: 'installer'}, signal, access)
-      // Accept only the designated Windows installer, never a generic redirect.
-      if (result?.url !== installer) throw Error()
-      window.location.assign(installer)
+      // The server authorizes the canonical Windows URL. Only the filename
+      // may change, from our own fixed list. Ignore all other destinations.
+      if (result?.url !== release + platforms.windows.plus) throw Error()
+      window.location.assign(release + target.plus)
     }, 'Checking Plus access…', 'Download unavailable. Refresh access and try again.')
   }
 
