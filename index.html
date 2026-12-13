@@ -22,7 +22,7 @@
   <link rel="stylesheet" href="account.css?v=3">
   <link rel="stylesheet" href="tour.css">
   <script src="gallery.js" defer></script>
-  <script src="account.js?v=3" defer></script>
+  <script src="account.js?v=4" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -51,7 +51,7 @@
         <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"/></svg>
       </a>
       <div class="download-info" aria-live="polite">
-        <span>v2.4.2</span><span aria-hidden="true">·</span>
+        <span>v2.4.3</span><span aria-hidden="true">·</span>
         <span id="file-type">Windows x64</span><span aria-hidden="true">·</span>
         <span id="file-ext">.exe</span><span aria-hidden="true">·</span>
         <a id="checksum" href="https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool-Setup.exe.sha256" title="Download SHA-256 checksum">SHA-256</a>
@@ -140,7 +140,7 @@
           <button class="button secondary" type="button" data-plus><span>Sign in for Plus</span>
             <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-5-5 5 5-5 5"/></svg>
           </button>
-          <small id="access-note">Requires an active Plus account.</small>
+          <small id="access-note">The free Plus preview ends at 50 registered accounts. Sign in to check access.</small>
         </article>
       </div>
     </section>
@@ -194,9 +194,10 @@
         <details><summary>Does Free include trading AI?</summary><p>Free includes wallet tracking, Phantom transfers and charts. The local analyst, model training and trading strategies require Tidepool Plus.</p></details>
         <details id="mac-help"><summary>Which Mac download do I need?</summary><p>Open the Apple menu and choose <strong>About This Mac</strong>. If you see <strong>Chip</strong> and an Apple chip name, select Apple silicon. If <strong>Processor</strong> says Intel, select Intel. See <a href="https://support.apple.com/en-us/116943">Apple’s guide</a>, then <a href="#editions">choose your installer</a>.</p></details>
         <details><summary>Where do I create an account?</summary><p>Choose <strong>Create account</strong> on this site or in the desktop app. Both use the same account. Registration is free and requires no payment details.</p></details>
+        <details><summary>When does the free Plus preview end?</summary><p>Sign in while the preview is open to download Plus. The preview ends for everyone when Tidepool first reaches 50 registered accounts. The desktop app checks access regularly and switches back to the free wallet and charts unless you have a subscription. You choose whether to subscribe. There is no automatic charge.</p></details>
         <details><summary>How do I reset my password?</summary><p>Open Account in the desktop app, select <strong>Sign in</strong> and choose <strong>Forgot password?</strong> Follow the instructions there, then sign in here with the new password.</p></details>
         <details><summary>How do I manage my subscription?</summary><p><button type="button" data-account class="inline">Open your account</button> and choose <strong>Manage subscription</strong> to update your payment method, view invoices or cancel through Stripe. Cancellation takes effect at the end of your paid period. New accounts start free. You can subscribe only when Plus checkout is open.</p></details>
-        <details><summary>Why can’t I download Plus?</summary><p>Sign in with an active Plus account. If you recently subscribed, choose <strong>Refresh access</strong> in your account. Payment confirmation can take a moment.</p></details>
+        <details><summary>Why can’t I download Plus?</summary><p>Sign in to check your preview or subscription. After the preview ends, new subscriptions open once billing is ready. If you recently subscribed, choose <strong>Refresh access</strong> in your account. Payment confirmation can take a moment.</p></details>
         <details><summary>How do updates work?</summary><p>The app checks for new versions and shows a Download button. You can also check in Account. App updates keep your training, preferences and account. A separate Plus prompt lets you install new model knowledge after backing up your current weights.</p></details>
         <details><summary>Can I keep my training?</summary><p>Plus saves learned parameters on your computer. Use Model lab to export knowledge for another installation. Keep your profile and journal private. Only import a snapshot you trust.</p></details>
         <details><summary>Does the AI move real funds?</summary><p>Plus starts with simulated money. Transfers you approve in Phantom use real funds. Connecting your personal wallet alone cannot start automated trades. Experimental live swaps require a <a href="https://docs.phantom.com/phantom-mcp-server/account-types">separate Phantom agent wallet</a> and an explicitly authorized session. Closing the app stops automatic exits and can leave positions open.</p></details>

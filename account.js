@@ -20,7 +20,7 @@
   const welcome = byId('account-intro').textContent
   const sessionKey = 'tidepool.session.v1'
   let session = null, saved = false, plan = ''
-  let expiry, pending, navigationRequest
+  let expiry, previewExpiry, pending, navigationRequest
   let signingUp = false, adminOpen = false, billingChange = null
   let accountState = null
 
@@ -164,8 +164,15 @@
     return accountState?.priceCents === 999 && accountState.currency === 'usd' && accountState.mode === 'live'
   }
 
+  function previewActive(state = accountState) {
+    return state?.preview === true && state.previewOpen === true && state.previewEnded === false &&
+      state.plus === true && !state.owner && !state.subscribed &&
+      Number.isSafeInteger(state.previewThrough) && state.previewThrough > Date.now()
+  }
+
   function canSubscribe() {
     return plan === 'Free' && hasPrice() && accountState.canCheckout === true &&
+      accountState.previewEnded === true && !accountState.preview && !accountState.previewOpen &&
       accountState.billingEnabled === true && accountState.billingReady === true &&
       accountState.knowledgeAvailable === true && !accountState.owner && !accountState.subscribed
   }
@@ -175,7 +182,7 @@
     if (state?.owner !== true) return false
     // An owner must always be able to pause new sales, even if readiness changes.
     return state.billingEnabled === true || (state.billingEnabled === false && hasPrice() &&
-      state.verifiedUsers >= 50 && state.knowledgeAvailable === true && state.billingReady === true)
+      state.previewEnded === true && state.knowledgeAvailable === true && state.billingReady === true)
   }
 
   function renderSubscription() {
@@ -187,7 +194,7 @@
     byId('manage-billing').hidden = !portal
     byId('billing-hint').hidden = !offer && !portal
     byId('plan-name').textContent = 'Tidepool ' + plan
-    byId('plan-state').textContent = state?.owner ? 'Owner' : state?.subscribed ? 'Paid' : 'Free'
+    byId('plan-state').textContent = state?.owner ? 'Owner' : state?.subscribed ? 'Paid' : previewActive() ? 'Free preview' : 'Free'
     let detail = 'Your wallet and charts are free. Plus subscriptions are currently closed.'
     if (state?.owner) detail = 'Your owner account includes Plus access.'
     else if (state?.subscribed) {
@@ -195,7 +202,13 @@
       detail = Number.isFinite(date.getTime()) && state.paidThrough > 0
         ? 'Plus access is paid through ' + date.toLocaleDateString(undefined, {dateStyle:'long'}) + '.'
         : 'Your Plus subscription is active.'
-    } else if (offer) detail = 'Add AI trading and local training for $9.99 USD per month. Renews monthly until canceled.'
+    } else if (previewActive()) {
+      detail = 'Try Plus free until Tidepool reaches 50 registered accounts. Then you keep your wallet and charts. You won’t be charged unless you subscribe.'
+    } else if (offer) {
+      detail = 'The free preview has ended. Get Plus for $9.99 USD per month. Renews monthly until canceled.'
+    } else if (state?.previewEnded) {
+      detail = 'The free Plus preview has ended. Your wallet and charts stay free. New subscriptions are currently closed.'
+    }
     byId('plan-detail').textContent = state ? detail : ''
     byId('billing-hint').textContent = portal
       ? 'View invoices, change your payment method or cancel at the end of your paid period in Stripe.'
@@ -222,16 +235,22 @@
     const users = owner ? state.verifiedUsers : 0
     byId('owner-users').textContent = owner ? users.toLocaleString() + ' / 50' : ''
     byId('owner-subs').textContent = owner ? state.activeSubscribers.toLocaleString() : ''
-    byId('user-progress').value = Math.min(users, 50)
-    byId('sale-detail').textContent = on
-      ? 'Checkout is enabled. Pausing it leaves current subscriptions in place.'
-      : 'New accounts start free. Only you can open checkout, even after all requirements are met.'
+    const reached = owner && state.previewEnded === true
+    byId('user-progress').value = reached ? 50 : Math.min(users, 50)
+    let sales = 'New subscriptions are paused. The free preview stays closed.'
+    if (on) sales = 'Checkout is enabled. Pausing it leaves current subscriptions in place.'
+    else if (owner && state.autoCheckout) {
+      sales = reached
+        ? 'The free preview has ended. Checkout will open automatically once Stripe and the shared model are ready.'
+        : 'Members get Plus free until account 50. The preview then ends and checkout opens automatically once all requirements are met. Nobody is charged automatically.'
+    }
+    byId('sale-detail').textContent = owner ? sales : ''
     function requirement(id, ready, waiting) {
       const el = byId(id)
       el.textContent = owner ? ready ? 'Ready' : waiting : ''
       el.classList.toggle('ready', Boolean(ready))
     }
-    requirement('user-gate', users >= 50, (50 - users) + ' more needed')
+    requirement('user-gate', reached, (50 - users) + ' more needed')
     requirement('model-gate', owner && state.knowledgeAvailable, 'Publish in desktop')
     requirement('stripe-gate', owner && state.billingReady && hasPrice(), 'Check setup & approval')
   }
@@ -251,7 +270,7 @@
       : signingUp ? 'Create your account' : 'Sign in to Tidepool'
     byId('account-intro').textContent = adminOpen ? 'Manage Plus subscriptions for Tidepool.'
       : member ? (plan ? '' : pending ? 'Checking your access…' : 'Refresh access to see your plan.')
-        : signingUp ? 'Start free with one account for the website and desktop app. No card required.' : welcome
+        : signingUp ? 'Start free. Members can preview Plus until Tidepool reaches 50 registered accounts. No card required.' : welcome
     byId('account-intro').hidden = member && Boolean(plan) && !adminOpen
     byId('identity').textContent = member ? email.value : ''
     byId('session-note').textContent = !member ? 'On a shared computer, turn this off.'
@@ -276,8 +295,10 @@
     byId('plus-download').hidden = !plus
     form.hidden = member || !canSignIn
     email.disabled = password.disabled = form.hidden
-    byId('access-note').textContent = plus ? 'Sign in again in the app to finish setup.'
-      : plan === 'Free' ? (canSubscribe() ? '$9.99 USD per month. Cancel through Stripe.' : 'New Plus subscriptions are currently closed.') : 'Requires an active Plus account.'
+    byId('access-note').textContent = previewActive() ? 'Free preview until Tidepool reaches 50 registered accounts.'
+      : plus ? 'Sign in again in the app to finish setup.'
+        : plan === 'Free' ? (canSubscribe() ? '$9.99 USD per month. Cancel through Stripe.' : 'New Plus subscriptions are currently closed.')
+          : 'The free Plus preview ends at 50 registered accounts. Sign in to check access.'
     for (const button of plusButtons) {
       button.querySelector('span').textContent = plus ? 'Download Plus' : member ? 'View account' : 'Sign in for Plus'
       button.setAttribute('aria-haspopup', 'dialog')
@@ -303,6 +324,7 @@
   function clearSession(forget = false) {
     cancel()
     clearTimeout(expiry)
+    clearTimeout(previewExpiry)
     if (forget && saved && readSaved()?.refresh === session.refresh) {
       try { localStorage.removeItem(sessionKey) } catch { /* Storage is blocked. */ }
     }
@@ -472,11 +494,25 @@
     accountState = state
     billingChange = null
     if (typeof state.email === 'string') email.value = state.email
-    plan = state.plus && (state.owner === true || state.subscribed === true) ? 'Plus' : 'Free'
+    const preview = previewActive(state)
+    plan = state.plus && (state.owner || state.subscribed || preview) ? 'Plus' : 'Free'
     clearTimeout(expiry)
+    clearTimeout(previewExpiry)
+    // A preview is a short server lease. Reloading, hiding the tab or losing
+    // connectivity must never extend it beyond the server's deadline.
+    const deadline = preview ? Math.min(session.expiresAt, state.previewThrough) : session.expiresAt
+    if (preview) previewExpiry = setTimeout(endStalePreview, state.previewThrough - Date.now())
     expiry = setTimeout(() => {
       if (!document.hidden) checkAccess()
-    }, Math.max(15000, session.expiresAt - Date.now() - 30000))
+    }, Math.max(15000, deadline - Date.now() - 30000))
+  }
+
+  function endStalePreview() {
+    if (accountState?.preview !== true || previewActive()) return false
+    accountState = null
+    plan = ''
+    render()
+    return true
   }
 
   async function statusCheck(signal) {
@@ -527,7 +563,11 @@
   reveal.addEventListener('click', () => showPassword(password.type === 'password'))
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) showPassword(false)
-    else if (session && (!plan || session.expiresAt <= Date.now() + 30000)) checkAccess()
+    else if (session) {
+      endStalePreview()
+      if (!plan || session.expiresAt <= Date.now() + 30000 ||
+          (accountState?.preview && accountState.previewThrough <= Date.now() + 30000)) checkAccess()
+    }
   })
 
   form.addEventListener('submit', event => {
@@ -570,6 +610,7 @@
 
   function download() {
     open()
+    if (endStalePreview()) return checkAccess()
     if (plan !== 'Plus' || !session) return
     const target = platforms[selected]
     perform(async signal => {
