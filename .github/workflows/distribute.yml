@@ -1,0 +1,54 @@
+name: Publish verified installers
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify platform archives and checksums
+        env:
+          PUBLIC_BUILDS: ${{ secrets.PUBLIC_BUILDS }}
+        run: |
+          python3 - <<'PY'
+          import json,hashlib,os,urllib.request,urllib.parse,pathlib,shutil,zipfile
+          expected={f'Tidepool{plan}{ext}' for plan in ('','-Plus') for ext in ('-Setup.exe','-arm64.dmg','-x64.dmg','.AppImage')}
+          required=expected | {x+'.sha256' for x in expected}
+          target=pathlib.Path('prepared')
+          target.mkdir()
+          archives=json.loads(os.environ['PUBLIC_BUILDS'])
+          assert len(archives)==4
+          for entry in archives:
+              source=urllib.parse.urlparse(entry['url'])
+              assert source.scheme=='https' and (source.hostname.endswith('.blob.core.windows.net') or source.hostname.endswith('.actions.githubusercontent.com'))
+              with urllib.request.urlopen(entry['url'],timeout=100) as response, open('artifact.zip','wb') as output:
+                  shutil.copyfileobj(response,output)
+              with open('artifact.zip','rb') as src:
+                  assert hashlib.file_digest(src,'sha256').hexdigest()==entry['digest']
+              with zipfile.ZipFile('artifact.zip') as z:
+                  assert len(z.infolist())==4
+                  for info in z.infolist():
+                      assert info.filename in required and 0<info.file_size<2**31
+                      required.remove(info.filename)
+                      with z.open(info) as data, (target/info.filename).open('xb') as out:
+                          shutil.copyfileobj(data,out)
+          assert not required
+          for name in expected:
+              with (target/name).open('rb') as src:
+                  digest=hashlib.file_digest(src,'sha256').hexdigest()
+              assert (target/(name+'.sha256')).read_text().split()==[digest,name]
+              print('Verified',name,digest)
+          PY
+      - name: Publish desktop downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          test "$(gh release view v2.4.0 --json isDraft --jq '.isDraft')" = true
+          gh release upload v2.4.0 prepared/* --clobber
+          test "$(gh release view v2.4.0 --json assets --jq '[.assets[] | select(.state=="uploaded")]|length')" = 16
+          gh release edit v2.4.0 --draft=false --latest
