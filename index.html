@@ -19,19 +19,24 @@
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/shore.png" as="image">
   <link rel="stylesheet" href="site.css">
-  <link rel="stylesheet" href="account.css?v=2">
+  <link rel="stylesheet" href="account.css?v=3">
   <link rel="stylesheet" href="tour.css">
   <script src="gallery.js" defer></script>
-  <script src="account.js?v=2" defer></script>
+  <script src="account.js?v=3" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="masthead landing">
     <div class="wrap mast-row">
       <a class="brand" href="./"><img width="36" height="36" src="assets/logo.png" alt="">Tidepool</a>
-      <button class="source" type="button" data-account aria-haspopup="dialog" aria-controls="account">
-        <span id="account-label">Sign in</span>
-      </button>
+      <div class="account-links">
+        <button type="button" id="admin-shortcut" aria-haspopup="dialog" aria-controls="account" hidden>Admin</button>
+        <button class="source" type="button" data-account aria-haspopup="dialog" aria-controls="account">
+          <svg id="user-icon" width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" hidden><circle cx="10" cy="6" r="3.5"/><path d="M3 18a7 6 0 0 1 14 0"/></svg>
+          <span id="account-label">Sign in</span>
+        </button>
+        <button type="button" id="signup" aria-haspopup="dialog" aria-controls="account">Create account</button>
+      </div>
     </div>
   </header>
   <main id="main">
@@ -160,7 +165,7 @@
             <p data-guide="linux">On Linux x64, open the properties for <code>Tidepool.AppImage</code>. In Permissions, allow it to run as a program. Double-click the file to launch. <a href="https://docs.appimage.org/introduction/quickstart.html">AppImage guide</a></p>
           </li>
           <li><h3>View a Solana wallet</h3><p>Connect Phantom or enter a public Solana address to view funds. Never enter a private key or recovery phrase.</p></li>
-          <li><h3>Sign in for Plus</h3><p>Create an account instantly in the desktop app. No confirmation email is needed. To download Plus, <button type="button" data-account class="inline">sign in here</button> with the same email and password. If your account has access, choose <strong>Download Plus</strong>.</p></li>
+          <li><h3>Use one Tidepool account</h3><p><button type="button" data-account class="inline">Open your account</button> to sign in or register for free. Use the same email and password in the desktop app. If you have Plus, choose <strong>Download Plus</strong>.</p></li>
           <li><h3>Finish Plus setup</h3><p>Follow the same installation steps for <code id="plus-file">Tidepool-Plus-Setup.exe</code>, then sign in with the same account. Tidepool verifies access and sets up the local AI. Allow about 3 GB for the model and app, plus temporary space.</p></li>
         </ol>
       </div>
@@ -188,9 +193,10 @@
       <div class="questions">
         <details><summary>Does Free include trading AI?</summary><p>Free includes wallet tracking, Phantom transfers and charts. The local analyst, model training and trading strategies require Tidepool Plus.</p></details>
         <details id="mac-help"><summary>Which Mac download do I need?</summary><p>Open the Apple menu and choose <strong>About This Mac</strong>. If you see <strong>Chip</strong> and an Apple chip name, select Apple silicon. If <strong>Processor</strong> says Intel, select Intel. See <a href="https://support.apple.com/en-us/116943">Apple’s guide</a>, then <a href="#editions">choose your installer</a>.</p></details>
-        <details><summary>Where do I create an account?</summary><p>Download the free desktop app, open Account and choose Create account. Your desktop account is ready immediately. Use your desktop email and password to sign in here. Creating an account alone does not grant Plus access.</p></details>
+        <details><summary>Where do I create an account?</summary><p>Choose <strong>Create account</strong> on this site or in the desktop app. Both use the same account. Registration is free and requires no payment details.</p></details>
         <details><summary>How do I reset my password?</summary><p>Open Account in the desktop app, select <strong>Sign in</strong> and choose <strong>Forgot password?</strong> Follow the instructions there, then sign in here with the new password.</p></details>
-        <details><summary>Why can’t I download Plus?</summary><p>Sign in with an active Plus account. If your access recently changed, open your account here and refresh it. Manage your account from the desktop app. This site never asks for payment details.</p></details>
+        <details><summary>How do I manage my subscription?</summary><p><button type="button" data-account class="inline">Open your account</button> and choose <strong>Manage subscription</strong> to update your payment method, view invoices or cancel through Stripe. Cancellation takes effect at the end of your paid period. New accounts start free. You can subscribe only when Plus checkout is open.</p></details>
+        <details><summary>Why can’t I download Plus?</summary><p>Sign in with an active Plus account. If you recently subscribed, choose <strong>Refresh access</strong> in your account. Payment confirmation can take a moment.</p></details>
         <details><summary>How do updates work?</summary><p>The app checks for new versions and shows a Download button. You can also check in Account. App updates keep your training, preferences and account. A separate Plus prompt lets you install new model knowledge after backing up your current weights.</p></details>
         <details><summary>Can I keep my training?</summary><p>Plus saves learned parameters on your computer. Use Model lab to export knowledge for another installation. Keep your profile and journal private. Only import a snapshot you trust.</p></details>
         <details><summary>Does the AI move real funds?</summary><p>Plus starts with simulated money. Transfers you approve in Phantom use real funds. Connecting your personal wallet alone cannot start automated trades. Experimental live swaps require a <a href="https://docs.phantom.com/phantom-mcp-server/account-types">separate Phantom agent wallet</a> and an explicitly authorized session. Closing the app stops automatic exits and can leave positions open.</p></details>
@@ -213,21 +219,39 @@
     <button type="button" class="close" id="dismiss" aria-label="Close account"><svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 5l12 12M5 17 17 5"/></svg></button>
     <img src="assets/logo.png" alt="" width="44" height="44">
     <h2 id="account-title">Sign in to Tidepool</h2>
-    <p id="account-intro">Sign in with your desktop account to check your access.</p>
+    <p id="account-intro">Use the same account on the web and in the desktop app.</p>
     <form id="access-form" method="post" hidden>
       <label for="email">Email address</label>
       <input type="email" autocomplete="username" id="email" maxlength="254" required placeholder="you@example.com" autocapitalize="none" spellcheck="false">
       <label for="password">Password</label>
       <div class="password-field">
-        <input type="password" id="password" required autocomplete="current-password" autocapitalize="none" spellcheck="false">
-        <button type="button" id="reveal" aria-controls="password" aria-label="Show password">Show</button>
+        <input type="password" id="password" required maxlength="512" autocomplete="current-password" autocapitalize="none" spellcheck="false">
+        <button type="button" id="reveal" aria-controls="password confirm-password" aria-label="Show password">Show</button>
+      </div>
+      <div id="confirm-field" hidden>
+        <label for="confirm-password">Confirm password</label>
+        <input type="password" id="confirm-password" maxlength="512" autocomplete="new-password" autocapitalize="none" spellcheck="false" disabled>
       </div>
       <label class="remember"><input type="checkbox" id="remember" checked>Keep me signed in on this device</label>
       <button class="button primary" type="submit" id="continue">Sign in</button>
-      <small>For a reset, choose <strong>Forgot password?</strong> in the desktop app.</small>
+      <small id="password-hint">For a reset, choose <strong>Forgot password?</strong> in the desktop app.</small>
+      <small id="terms-hint" hidden>On a shared device, turn off “Keep me signed in.” Review the <a href="terms/" target="_blank" rel="noopener">Terms of use</a> and <a href="privacy/" target="_blank" rel="noopener">Privacy policy</a>.</small>
     </form>
     <div id="member" hidden>
       <p class="identity" id="identity"></p>
+      <section class="subscription" id="subscription" aria-labelledby="plan-name" hidden>
+        <div class="panel-row"><h3 id="plan-name">Your plan</h3><span class="plan-chip" id="plan-state"></span></div>
+        <p id="plan-detail"></p>
+        <button type="button" class="button secondary" id="subscribe" hidden>Subscribe to Plus</button>
+        <button type="button" class="button secondary" id="manage-billing" hidden>Manage subscription
+          <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
+        </button>
+        <small id="billing-hint" hidden></small>
+      </section>
+      <button type="button" class="button secondary" id="open-admin" hidden>
+        <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h4m4 0h8M2 15h8m4 0h4"/><circle cx="8" cy="5" r="2"/><circle cx="12" cy="15" r="2"/></svg>
+        Admin panel
+      </button>
       <select class="platform-select" aria-label="Desktop installer">
             <option value="windows">Windows · x64</option>
             <option value="mac">macOS · Apple silicon</option>
@@ -241,9 +265,40 @@
         <button type="button" class="inline" id="logout">Sign out</button>
       </div>
     </div>
+    <section id="owner-panel" aria-label="Owner settings" hidden>
+      <div class="owner-metrics">
+        <div><small>Registered</small><strong id="owner-users"></strong></div>
+        <div><small>Subscribers</small><strong id="owner-subs"></strong></div>
+        <div><small>Monthly USD</small><strong>$9.99</strong></div>
+      </div>
+      <progress id="user-progress" aria-label="Registered users toward checkout threshold" value="0" max="50"></progress>
+      <div class="panel-row">
+        <h3>Plus checkout</h3>
+        <button type="button" id="billing-toggle" role="switch" aria-label="Plus checkout" aria-checked="false" disabled><span>Off</span><i aria-hidden="true"></i></button>
+      </div>
+      <p id="sale-detail"></p>
+      <div id="billing-confirmation" hidden>
+        <p id="confirm-copy"></p>
+        <div class="panel-row">
+          <button type="button" class="inline" id="cancel-billing">Cancel</button>
+          <button type="button" class="primary" id="confirm-billing"></button>
+        </div>
+      </div>
+      <dl class="requirements">
+        <div><dt>50 accounts</dt><dd id="user-gate"></dd></div>
+        <div><dt>Shared model</dt><dd id="model-gate"></dd></div>
+        <div><dt>Stripe setup</dt><dd id="stripe-gate"></dd></div>
+      </dl>
+      <details id="stripe-help">
+        <summary>How to confirm Stripe approval</summary>
+        <p>Check your <a href="https://dashboard.stripe.com/" target="_blank" rel="noopener">Stripe Dashboard</a> and account email for requests. Ask <a href="https://stripe.com/contact/sales" target="_blank" rel="noopener">Stripe</a> to confirm that Tidepool can sell subscriptions for its Solana wallet, AI analysis and automated trading features. <a href="https://support.stripe.com/questions/crypto-supportability-and-availability-by-region" target="_blank" rel="noopener">Read Stripe’s crypto policy</a>.</p>
+        <p>After explicit approval, set <code>TIDEPOOL_STRIPE_APPROVED</code> to <code>true</code> in <a href="https://supabase.com/dashboard/project/ktxtutnhtgagjdiuooed/functions/secrets" target="_blank" rel="noopener">Supabase secrets</a> and refresh. This panel checks Tidepool’s configuration. Only Stripe can confirm approval.</p>
+      </details>
+      <div class="minor"><button type="button" class="inline" id="back-account">Back to account</button><button type="button" class="inline" id="admin-refresh">Refresh status</button></div>
+    </section>
     <p id="message" role="status" aria-live="polite"></p>
-    <small id="account-hint">New to Tidepool? Create your account in the <a data-free href="https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool-Setup.exe">free desktop app</a>.</small>
-    <small><span id="session-note">On a shared computer, turn this off.</span> <a href="privacy/">Privacy</a></small>
+    <small id="account-hint"><span id="switch-hint">New to Tidepool?</span> <button id="switch-auth" class="inline" type="button">Create account</button></small>
+    <small id="session-footer"><span id="session-note">On a shared computer, turn this off.</span> <a href="privacy/">Privacy</a></small>
   </dialog>
 </body>
 </html>

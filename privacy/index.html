@@ -29,7 +29,8 @@
     <p>Public data services receive requests for search terms, symbols, token identifiers and charts. Icon providers receive image requests. The language model runs locally. Tidepool stores analyst questions, generated answers, observations, strategy data and simulated trades in your local user profile. Anyone with access to the files may be able to read them.</p>
     <p>Closing Tidepool preserves those files. Resetting the simulated account keeps learned parameters and archived history. Uninstalling the app also preserves your data.</p>
     <h2>Optional accounts</h2>
-    <p>If you create an account, Supabase handles authentication, including your email address, and stores account and access information. This is separate from your desktop trading journal. If paid plans are offered, Stripe handles checkout and the app uses your subscription status to determine access. This website never asks for card details.</p>
+    <p>Website and desktop accounts use Supabase for registration, sign-in and access checks. Supabase stores your email address and account information separately from your desktop trading journal.</p>
+    <p>If you start a subscription, Tidepool sends Stripe your email address and account identifier. Stripe hosts checkout and subscription management, including payment methods and invoices. Tidepool uses Stripe customer identifiers and billing updates to determine Plus access. Enter payment details only on Stripe’s pages.</p>
     <h2>Optional wallets</h2>
     <p>Tidepool can store watched public addresses and transaction records locally. A connected wallet uses Phantom and Solana network providers. Balance checks send public addresses to those providers. On-chain transactions are public. When you include a wallet snapshot in a local AI question, balances may appear in the saved reply.</p>
     <h2>Sharing and support</h2>

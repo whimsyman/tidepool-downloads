@@ -11,6 +11,7 @@
   const form = byId('access-form')
   const email = byId('email')
   const password = byId('password')
+  const confirmPassword = byId('confirm-password')
   const remember = byId('remember')
   const reveal = byId('reveal')
   const canSignIn = window.isSecureContext && window.top === window.self
@@ -19,7 +20,9 @@
   const welcome = byId('account-intro').textContent
   const sessionKey = 'tidepool.session.v1'
   let session = null, saved = false, plan = ''
-  let expiry, pending, downloadRequest
+  let expiry, pending, navigationRequest
+  let signingUp = false, adminOpen = false, billingChange = null
+  let accountState = null
 
   // Mac user agents can say "Intel" even on Apple silicon. Prefer an explicit
   // browser architecture hint when available and always allow a manual choice.
@@ -157,32 +160,124 @@
   document.querySelector('[href="#mac-help"]').addEventListener('click', () => { byId('mac-help').open = true })
   detectPlatform()
 
+  function hasPrice() {
+    return accountState?.priceCents === 999 && accountState.currency === 'usd' && accountState.mode === 'live'
+  }
+
+  function canSubscribe() {
+    return plan === 'Free' && hasPrice() && accountState.canCheckout === true &&
+      accountState.billingEnabled === true && accountState.billingReady === true &&
+      accountState.knowledgeAvailable === true && !accountState.owner && !accountState.subscribed
+  }
+
+  function canChangeBilling() {
+    const state = accountState
+    if (state?.owner !== true) return false
+    // An owner must always be able to pause new sales, even if readiness changes.
+    return state.billingEnabled === true || (state.billingEnabled === false && hasPrice() &&
+      state.verifiedUsers >= 50 && state.knowledgeAvailable === true && state.billingReady === true)
+  }
+
+  function renderSubscription() {
+    const state = accountState
+    const offer = canSubscribe()
+    const portal = state?.canManage === true
+    byId('subscription').hidden = !state
+    byId('subscribe').hidden = !offer
+    byId('manage-billing').hidden = !portal
+    byId('billing-hint').hidden = !offer && !portal
+    byId('plan-name').textContent = 'Tidepool ' + plan
+    byId('plan-state').textContent = state?.owner ? 'Owner' : state?.subscribed ? 'Paid' : 'Free'
+    let detail = 'Your wallet and charts are free. Plus subscriptions are currently closed.'
+    if (state?.owner) detail = 'Your owner account includes Plus access.'
+    else if (state?.subscribed) {
+      const date = new Date(state.paidThrough)
+      detail = Number.isFinite(date.getTime()) && state.paidThrough > 0
+        ? 'Plus access is paid through ' + date.toLocaleDateString(undefined, {dateStyle:'long'}) + '.'
+        : 'Your Plus subscription is active.'
+    } else if (offer) detail = 'Add AI trading and local training for $9.99 USD per month. Renews monthly until canceled.'
+    byId('plan-detail').textContent = state ? detail : ''
+    byId('billing-hint').textContent = portal
+      ? 'View invoices, change your payment method or cancel at the end of your paid period in Stripe.'
+      : 'Review your subscription and payment details in Stripe before you pay.'
+  }
+
+  function renderOwner() {
+    const state = accountState
+    const owner = state?.owner === true
+    byId('open-admin').hidden = byId('admin-shortcut').hidden = !owner
+    byId('owner-panel').hidden = !adminOpen
+    byId('session-footer').hidden = adminOpen || signingUp
+    const on = owner && state.billingEnabled === true
+    const toggle = byId('billing-toggle')
+    toggle.disabled = Boolean(pending) || !canChangeBilling() || billingChange !== null
+    toggle.setAttribute('aria-checked', String(on))
+    toggle.querySelector('span').textContent = on ? 'On' : 'Off'
+    byId('billing-confirmation').hidden = billingChange === null
+    byId('confirm-billing').disabled = Boolean(pending) || billingChange === null || !canChangeBilling()
+    byId('confirm-billing').textContent = billingChange ? 'Enable checkout' : 'Pause checkout'
+    byId('confirm-copy').textContent = billingChange
+      ? 'Allow new Plus subscriptions at $9.99 USD per month? Each customer chooses whether to pay.'
+      : 'Stop creating checkout links? Existing subscriptions keep renewing. Links already issued can work for up to 35 minutes.'
+    const users = owner ? state.verifiedUsers : 0
+    byId('owner-users').textContent = owner ? users.toLocaleString() + ' / 50' : ''
+    byId('owner-subs').textContent = owner ? state.activeSubscribers.toLocaleString() : ''
+    byId('user-progress').value = Math.min(users, 50)
+    byId('sale-detail').textContent = on
+      ? 'Checkout is enabled. Pausing it leaves current subscriptions in place.'
+      : 'New accounts start free. Only you can open checkout, even after all requirements are met.'
+    function requirement(id, ready, waiting) {
+      const el = byId(id)
+      el.textContent = owner ? ready ? 'Ready' : waiting : ''
+      el.classList.toggle('ready', Boolean(ready))
+    }
+    requirement('user-gate', users >= 50, (50 - users) + ' more needed')
+    requirement('model-gate', owner && state.knowledgeAvailable, 'Publish in desktop')
+    requirement('stripe-gate', owner && state.billingReady && hasPrice(), 'Check setup & approval')
+  }
+
   function render() {
     setPrimary()
     const member = Boolean(session)
     const plus = plan === 'Plus'
     const label = member ? plan || (pending ? 'Checking…' : 'Account') : 'Sign in'
+    if (!accountState?.owner) adminOpen = false
+    if (!adminOpen) billingChange = null
+    byId('signup').hidden = member || !canSignIn
+    byId('user-icon').hidden = !member
     byId('account-label').textContent = label
     byId('account-label').parentElement.setAttribute('aria-label', plan ? 'Open Tidepool ' + plan + ' account' : label)
-    byId('account-title').textContent = member ? (plan ? 'Tidepool ' + plan : 'Your account')
-      : 'Sign in to Tidepool'
-    byId('account-intro').textContent = member ? (plus
-      ? 'Run the Plus installer, then sign in with this account in the app to finish AI setup.'
-      : plan ? 'You have the free Solana wallet. Manage your account in the desktop app to access Plus.'
-        : 'Refresh access to check which edition is available.')
-      : welcome
+    byId('account-title').textContent = adminOpen ? 'Admin panel' : member ? 'Your account'
+      : signingUp ? 'Create your account' : 'Sign in to Tidepool'
+    byId('account-intro').textContent = adminOpen ? 'Manage Plus subscriptions for Tidepool.'
+      : member ? (plan ? '' : pending ? 'Checking your access…' : 'Refresh access to see your plan.')
+        : signingUp ? 'Start free with one account for the website and desktop app. No card required.' : welcome
+    byId('account-intro').hidden = member && Boolean(plan) && !adminOpen
     byId('identity').textContent = member ? email.value : ''
     byId('session-note').textContent = !member ? 'On a shared computer, turn this off.'
       : saved ? 'You’ll stay signed in on this device.'
         : 'This sign-in lasts until you leave or reload this page.'
-    byId('member').hidden = !member
-    byId('account-hint').hidden = member
+    byId('member').hidden = !member || adminOpen
+    byId('account-hint').hidden = member || !canSignIn
+    byId('switch-hint').textContent = signingUp ? 'Already a member?' : 'New to Tidepool?'
+    byId('switch-auth').textContent = signingUp ? 'Sign in' : 'Create account'
+    byId('continue').textContent = signingUp ? 'Create account' : 'Sign in'
+    byId('terms-hint').hidden = !signingUp
+    byId('password-hint').hidden = signingUp
+    byId('confirm-field').hidden = !signingUp
+    confirmPassword.disabled = member || !signingUp || !canSignIn
+    confirmPassword.required = signingUp
+    password.autocomplete = signingUp ? 'new-password' : 'current-password'
+    password.minLength = signingUp ? 8 : 1
+    password.placeholder = signingUp ? '8+ characters' : ''
+    renderSubscription()
+    renderOwner()
     byId('free-download').hidden = plus
     byId('plus-download').hidden = !plus
     form.hidden = member || !canSignIn
     email.disabled = password.disabled = form.hidden
     byId('access-note').textContent = plus ? 'Sign in again in the app to finish setup.'
-      : plan === 'Free' ? 'Manage access in the desktop app.' : 'Requires an active Plus account.'
+      : plan === 'Free' ? (canSubscribe() ? '$9.99 USD per month. Cancel through Stripe.' : 'New Plus subscriptions are currently closed.') : 'Requires an active Plus account.'
     for (const button of plusButtons) {
       button.querySelector('span').textContent = plus ? 'Download Plus' : member ? 'View account' : 'Sign in for Plus'
       button.setAttribute('aria-haspopup', 'dialog')
@@ -192,7 +287,7 @@
   function setBusy(value) {
     for (const button of dialog.querySelectorAll('button:not(.close, #logout)')) button.disabled = value
     dialog.querySelector('.platform-select').disabled = value
-    email.readOnly = password.readOnly = value
+    email.readOnly = password.readOnly = confirmPassword.readOnly = value
     remember.disabled = value
     dialog.setAttribute('aria-busy', String(value))
   }
@@ -213,6 +308,9 @@
     }
     session = null
     saved = false
+    signingUp = false
+    accountState = null
+    byId('stripe-help').open = false
     plan = email.value = ''
     render()
   }
@@ -299,8 +397,12 @@
         if (dialog.open) email.focus()
         return
       }
-      if (status === 403 || action === statusCheck) plan = ''
+      if (status === 403 || action === statusCheck || action === updateBilling) {
+        accountState = null
+        plan = ''
+      }
       message.textContent = status === 429 ? 'Please wait a minute before trying again.'
+        : action === updateBilling ? fallback
         : session && !plan ? 'Refresh access to check which edition is available.'
           : fallback
     } finally {
@@ -309,7 +411,9 @@
         pending = null
         setBusy(false)
         render()
-        if (dialog.open && !session) {
+        if (dialog.open && adminOpen) {
+          byId(byId('billing-toggle').disabled ? 'admin-refresh' : 'billing-toggle').focus()
+        } else if (dialog.open && !session) {
           password.focus()
         } else if (dialog.open && session) {
           byId(plan === 'Plus' ? 'plus-download' : plan ? 'free-download' : 'refresh').focus()
@@ -346,8 +450,8 @@
     else await rotate()
   }
 
-  async function accountRequest(action, signal) {
-    const request = () => post(account, {action}, signal, session.access)
+  async function accountRequest(action, signal, options = {}) {
+    const request = () => post(account, {action, ...options}, signal, session.access)
     if (session.expiresAt > Date.now() + 30000) {
       try { return await request() } catch (error) {
         if (error !== 401) throw error
@@ -358,16 +462,27 @@
     return request()
   }
 
-  async function statusCheck(signal) {
-    const state = await accountRequest('status', signal)
-    signal.throwIfAborted()
-    if (typeof state?.plus !== 'boolean') throw Error()
+  // Access, owner privileges and billing controls come only from the server.
+  // Neither stored credentials nor a return from Stripe grant a plan.
+  function applyStatus(state) {
+    if (typeof state?.plus !== 'boolean' || typeof state.owner !== 'boolean' ||
+        typeof state.subscribed !== 'boolean' || (state.owner &&
+          (!Number.isSafeInteger(state.verifiedUsers) || !Number.isSafeInteger(state.activeSubscribers) ||
+           typeof state.billingEnabled !== 'boolean' || state.threshold !== 50))) throw Error()
+    accountState = state
+    billingChange = null
     if (typeof state.email === 'string') email.value = state.email
     plan = state.plus && (state.owner === true || state.subscribed === true) ? 'Plus' : 'Free'
     clearTimeout(expiry)
     expiry = setTimeout(() => {
       if (!document.hidden) checkAccess()
     }, Math.max(15000, session.expiresAt - Date.now() - 30000))
+  }
+
+  async function statusCheck(signal) {
+    const state = await accountRequest('status', signal)
+    signal.throwIfAborted()
+    applyStatus(state)
   }
 
   function checkAccess() {
@@ -385,14 +500,27 @@
     else byId(plan === 'Plus' ? 'plus-download' : 'refresh').focus()
   }
 
+  function setAuthMode(create) {
+    if (session || pending || !canSignIn) return
+    clearPassword()
+    signingUp = create
+    message.textContent = ''
+    render()
+    open()
+    dialog.scrollTop = 0
+  }
+
+  byId('signup').addEventListener('click', () => setAuthMode(true))
+  byId('switch-auth').addEventListener('click', () => setAuthMode(!signingUp))
+
   function showPassword(visible) {
-    password.type = visible ? 'text' : 'password'
+    password.type = confirmPassword.type = visible ? 'text' : 'password'
     reveal.textContent = visible ? 'Hide' : 'Show'
     reveal.setAttribute('aria-label', visible ? 'Hide password' : 'Show password')
   }
 
   function clearPassword() {
-    password.value = ''
+    password.value = confirmPassword.value = ''
     showPassword(false)
   }
 
@@ -408,19 +536,36 @@
       clearPassword()
       return
     }
+    const create = signingUp
+    if (create && (password.value.length < 8 || password.value !== confirmPassword.value)) {
+      const short = password.value.length < 8
+      message.textContent = short ? 'Choose at least 8 characters.' : 'The passwords don’t match. Enter them again.'
+      showPassword(false)
+      confirmPassword.value = ''
+      const field = short ? password : confirmPassword
+      field.focus()
+      return
+    }
     perform(async signal => {
       // Submit directly to Supabase. Clear the input before waiting for the
       // response, including on slow connections and authentication failures.
-      const request = post('/auth/v1/token?grant_type=password', {
+      const request = post(create ? '/auth/v1/signup' : '/auth/v1/token?grant_type=password', {
         email: email.value.trim(), password: password.value
       }, signal)
       clearPassword()
       const result = await request
       signal.throwIfAborted()
+      if (create && !result?.access_token) {
+        signingUp = false
+        throw Error()
+      }
       acceptSession(result, remember.checked)
+      signingUp = false
       render()
       await statusCheck(signal)
-    }, 'Signing in…', 'Could not sign in. Check your email and password and try again.')
+    }, create ? 'Creating your account…' : 'Signing in…', create
+      ? 'Could not finish registration. Check your email address, try a stronger password or sign in if you already have an account.'
+      : 'Could not sign in. Check your email and password and try again.')
   })
 
   function download() {
@@ -428,7 +573,7 @@
     if (plan !== 'Plus' || !session) return
     const target = platforms[selected]
     perform(async signal => {
-      downloadRequest = signal
+      navigationRequest = signal
       const result = await accountRequest('installer', signal)
       signal.throwIfAborted()
       // The server authorizes the canonical Windows URL. Only the filename
@@ -437,6 +582,63 @@
       window.location.assign(release + target.plus)
     }, 'Checking Plus access…', 'Download unavailable. Refresh access and try again.')
   }
+
+  function stripe(action) {
+    const checkout = action === 'checkout'
+    if (!session || adminOpen || !dialog.open || pending ||
+        (checkout ? !canSubscribe() : accountState?.canManage !== true)) return
+    perform(async signal => {
+      navigationRequest = signal
+      const {url} = await accountRequest(action, signal)
+      signal.throwIfAborted()
+      const prefix = checkout ? 'https://checkout.stripe.com/c/pay/' : 'https://billing.stripe.com/p/session/'
+      if (typeof url !== 'string' || !url.startsWith(prefix) || url.length <= prefix.length ||
+          !new URL(url).href.startsWith(prefix)) throw Error()
+      window.location.assign(url)
+    }, 'Opening Stripe…', checkout ? 'Checkout unavailable. Refresh access and check your current plan.'
+      : 'Could not open your subscription. Refresh access and try again.')
+  }
+  byId('subscribe').addEventListener('click', () => stripe('checkout'))
+  byId('manage-billing').addEventListener('click', () => stripe('portal'))
+
+  function viewAdmin(show) {
+    if (!session || !accountState?.owner || pending) return
+    adminOpen = show
+    billingChange = null
+    message.textContent = ''
+    render()
+    if (!dialog.open) dialog.showModal()
+    byId(show ? 'back-account' : 'open-admin').focus({preventScroll:true})
+    dialog.scrollTop = 0
+  }
+  for (const id of ['open-admin','admin-shortcut']) byId(id).addEventListener('click', () => viewAdmin(true))
+  byId('back-account').addEventListener('click', () => viewAdmin(false))
+  byId('admin-refresh').addEventListener('click', checkAccess)
+  byId('billing-toggle').addEventListener('click', () => {
+    if (!adminOpen || pending || !canChangeBilling() || billingChange !== null) return
+    billingChange = !accountState.billingEnabled
+    renderOwner()
+    byId('cancel-billing').focus()
+  })
+  byId('cancel-billing').addEventListener('click', () => {
+    billingChange = null
+    renderOwner()
+    byId('billing-toggle').focus()
+  })
+  async function updateBilling(signal) {
+    const enabled = billingChange
+    billingChange = null
+    renderOwner()
+    const result = await accountRequest('setBilling', signal, {enabled})
+    signal.throwIfAborted()
+    if (!result?.owner || result.billingEnabled !== enabled) throw Error()
+    applyStatus(result)
+  }
+  byId('confirm-billing').addEventListener('click', () => {
+    if (!dialog.open || !adminOpen || pending || !canChangeBilling() ||
+        billingChange !== !accountState.billingEnabled) return
+    perform(updateBilling, 'Saving checkout settings…', 'Could not confirm the change. Refresh access to check the current setting.')
+  })
 
   for (const button of document.querySelectorAll('[data-account]')) button.addEventListener('click', open)
   for (const button of plusButtons) button.addEventListener('click', download)
@@ -456,8 +658,10 @@
     // Cancel an unfinished login or download, but let token rotation and
     // edition checks finish even when the account panel is closed.
     if (!session) clearSession()
-    else if (pending && pending.signal === downloadRequest) cancel()
+    else if (pending && pending.signal === navigationRequest) cancel()
     else if (!pending) message.textContent = ''
+    adminOpen = false
+    render()
     dialog.close()
   }
   byId('dismiss').addEventListener('click', dismiss)
@@ -473,4 +677,13 @@
   window.addEventListener('pageshow', event => { if (event.persisted) restore() })
   render()
   restore()
+  function openAccountLink() {
+    const create = location.hash === '#signup'
+    if (!create && location.hash !== '#account') return
+    history.replaceState(null, '', location.pathname)
+    if (create && !session && canSignIn) setAuthMode(true)
+    else open()
+  }
+  window.addEventListener('hashchange', openAccountLink)
+  openAccountLink()
 })()
