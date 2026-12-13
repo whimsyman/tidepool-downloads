@@ -45,19 +45,18 @@
         <span id="hero-label">Download for Windows</span>
         <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"/></svg>
       </a>
-      <div class="download-info">
-        <span>v2.4.0</span>
-        <label class="system" hidden>
-          <span id="file-type" aria-live="polite">Windows x64</span>
-          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-          <select class="platform-select" aria-label="Switch operating system">
-            <option value="windows">Windows · x64</option>
-            <option value="mac">macOS · Apple silicon</option>
-            <option value="intel">macOS · Intel</option>
-            <option value="linux">Linux · x64</option>
-          </select>
-        </label>
-        <a id="checksum" href="https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool-Setup.exe.sha256" title="Download SHA-256 checksum">Checksum</a>
+      <div class="download-info" aria-live="polite">
+        <span>v2.4.1</span><span aria-hidden="true">·</span>
+        <span id="file-type">Windows x64</span><span aria-hidden="true">·</span>
+        <span id="file-ext">.exe</span><span aria-hidden="true">·</span>
+        <a id="checksum" href="https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool-Setup.exe.sha256" title="Download SHA-256 checksum">SHA-256</a>
+      </div>
+      <div class="download-switch" hidden>
+        <button type="button" id="all-downloads" aria-controls="download-options" aria-expanded="false">
+          All downloads
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="download-options" role="group" aria-labelledby="all-downloads" inert></div>
       </div>
       <noscript>Download Free for <a href="https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool-arm64.dmg">macOS Apple silicon</a>, <a href="https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool-x64.dmg">macOS Intel</a> or <a href="https://github.com/whimsyman/tidepool-downloads/releases/latest/download/Tidepool.AppImage">Linux</a>. JavaScript is required to verify Plus access.</noscript>
     </section>
@@ -161,7 +160,7 @@
             <p data-guide="linux">On Linux x64, open the properties for <code>Tidepool.AppImage</code>. In Permissions, allow it to run as a program. Double-click the file to launch. <a href="https://docs.appimage.org/introduction/quickstart.html">AppImage guide</a></p>
           </li>
           <li><h3>View a Solana wallet</h3><p>Connect Phantom or enter a public Solana address to view funds. Never enter a private key or recovery phrase.</p></li>
-          <li><h3>Sign in for Plus</h3><p>Create an account instantly in the desktop app. No confirmation email is needed. To download Plus, <button type="button" data-account class="inline">sign in here</button> with an email code. If your account has access, choose <strong>Download Plus</strong>.</p></li>
+          <li><h3>Sign in for Plus</h3><p>Create an account instantly in the desktop app. No confirmation email is needed. To download Plus, <button type="button" data-account class="inline">sign in here</button> with the same email and password. If your account has access, choose <strong>Download Plus</strong>.</p></li>
           <li><h3>Finish Plus setup</h3><p>Follow the same installation steps for <code id="plus-file">Tidepool-Plus-Setup.exe</code>, then sign in with the same account. Tidepool verifies access and sets up the local AI. Allow about 3 GB for the model and app, plus temporary space.</p></li>
         </ol>
       </div>
@@ -174,7 +173,7 @@
         <a href="#tour" class="button secondary">See the product tour ↑</a>
       </div>
       <ol class="steps">
-        <li><h3>Choose your starting point</h3><p>Choose a fresh model to learn only from markets you observe. A shared snapshot gives Plus an initial set of learned weights and strategy candidates. Your copy learns independently. A snapshot may come from a short training period.</p></li>
+        <li><h3>Choose your starting point</h3><p>Choose a fresh model to learn only from markets you observe. Otherwise, Plus checks for the latest shared knowledge during setup. Future knowledge updates are optional. Your copy keeps training locally.</p></li>
         <li><h3>Set a realistic balance</h3><p>In Strategy, choose a simulated budget, position size and risk limits. Leave the app open and your computer online and awake. Check Model lab for completed forecasts and new training examples.</p></li>
         <li><h3>Check the results</h3><p>Open Portfolio to compare gains and losses after estimated costs. Watch declines from peak balance, test across different markets and check whether a single big win explains most of the result.</p></li>
         <li><h3>Keep testing on fresh data</h3><p>No number of trades proves a model is ready for real money. Execution delays, fees and low liquidity can turn a simulated gain into a loss. The model can be wrong.</p></li>
@@ -189,8 +188,10 @@
       <div class="questions">
         <details><summary>Does Free include trading AI?</summary><p>Free includes wallet tracking, Phantom transfers and charts. The local analyst, model training and trading strategies require Tidepool Plus.</p></details>
         <details id="mac-help"><summary>Which Mac download do I need?</summary><p>Open the Apple menu and choose <strong>About This Mac</strong>. If you see <strong>Chip</strong> and an Apple chip name, select Apple silicon. If <strong>Processor</strong> says Intel, select Intel. See <a href="https://support.apple.com/en-us/116943">Apple’s guide</a>, then <a href="#editions">choose your installer</a>.</p></details>
-        <details><summary>Where do I create an account?</summary><p>Download the free desktop app, open Account and choose Create account. Your desktop account is ready immediately. Signing in here is a separate step that uses a one-time email code. Creating an account alone does not grant Plus access.</p></details>
+        <details><summary>Where do I create an account?</summary><p>Download the free desktop app, open Account and choose Create account. Your desktop account is ready immediately. Use your desktop email and password to sign in here. Creating an account alone does not grant Plus access.</p></details>
+        <details><summary>How do I reset my password?</summary><p>Open Account in the desktop app, select <strong>Sign in</strong> and choose <strong>Forgot password?</strong> Follow the instructions there, then sign in here with the new password.</p></details>
         <details><summary>Why can’t I download Plus?</summary><p>Sign in with an active Plus account. If your access recently changed, open your account here and refresh it. Manage your account from the desktop app. This site never asks for payment details.</p></details>
+        <details><summary>How do updates work?</summary><p>The app checks for new versions and shows a Download button. You can also check in Account. App updates keep your training, preferences and account. A separate Plus prompt lets you install new model knowledge after backing up your current weights.</p></details>
         <details><summary>Can I keep my training?</summary><p>Plus saves learned parameters on your computer. Use Model lab to export knowledge for another installation. Keep your profile and journal private. Only import a snapshot you trust.</p></details>
         <details><summary>Does the AI move real funds?</summary><p>Plus starts with simulated money. Transfers you approve in Phantom use real funds. Connecting your personal wallet alone cannot start automated trades. Experimental live swaps require a <a href="https://docs.phantom.com/phantom-mcp-server/account-types">separate Phantom agent wallet</a> and an explicitly authorized session. Closing the app stops automatic exits and can leave positions open.</p></details>
         <details><summary>Are returns guaranteed?</summary><p>No. AI output can be wrong and simulated fills can differ from real execution. See the SEC’s <a href="https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins-47">guide to performance claims</a>.</p></details>
@@ -212,15 +213,17 @@
     <button type="button" class="close" id="dismiss" aria-label="Close account"><svg width="20" height="20" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 5l12 12M5 17 17 5"/></svg></button>
     <img src="assets/logo.png" alt="" width="44" height="44">
     <h2 id="account-title">Sign in to Tidepool</h2>
-    <p id="account-intro">Use the email from your existing desktop account. We’ll send a one-time code to check your access.</p>
-    <form id="access-form" method="post">
-      <label id="email-field">Email address<input type="email" autocomplete="email" id="email" maxlength="254" required placeholder="you@example.com"></label>
-      <label id="code-field" hidden>Email code<input type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" id="code" minlength="6" maxlength="10" required disabled></label>
-      <button class="button primary" type="submit" id="continue">Send code</button>
-      <div class="minor" id="code-options" hidden>
-        <button type="button" class="inline" id="resend">Resend code</button>
-        <button type="button" class="inline" id="change">Change email</button>
+    <p id="account-intro">Sign in with your desktop account to check your access.</p>
+    <form id="access-form" method="post" hidden>
+      <label for="email">Email address</label>
+      <input type="email" autocomplete="username" id="email" maxlength="254" required placeholder="you@example.com" autocapitalize="none" spellcheck="false">
+      <label for="password">Password</label>
+      <div class="password-field">
+        <input type="password" id="password" required autocomplete="current-password" autocapitalize="none" spellcheck="false">
+        <button type="button" id="reveal" aria-controls="password" aria-label="Show password">Show</button>
       </div>
+      <button class="button primary" type="submit" id="continue">Sign in</button>
+      <small>For a reset, choose <strong>Forgot password?</strong> in the desktop app.</small>
     </form>
     <div id="member" hidden>
       <p class="identity" id="identity"></p>

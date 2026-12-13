@@ -10,25 +10,87 @@
   const dialog = byId('account')
   const form = byId('access-form')
   const email = byId('email')
-  const code = byId('code')
+  const password = byId('password')
+  const reveal = byId('reveal')
+  const canSignIn = window.isSecureContext && window.top === window.self
   const message = byId('message')
   const plusButtons = document.querySelectorAll('[data-plus]')
   const welcome = byId('account-intro').textContent
-  let access = '', plan = '', emailSent = false
+  let access = '', plan = ''
   let expiry, pending
 
   // Mac user agents can say "Intel" even on Apple silicon. Prefer an explicit
   // browser architecture hint when available and always allow a manual choice.
   const platforms = {
-    windows: {name:'Windows', os:'windows', type:'Windows x64', free:'Tidepool-Setup.exe', plus:'Tidepool-Plus-Setup.exe'},
-    mac: {name:'macOS', os:'mac', type:'Mac · Apple silicon', free:'Tidepool-arm64.dmg', plus:'Tidepool-Plus-arm64.dmg'},
-    intel: {name:'macOS', os:'mac', type:'Mac · Intel', free:'Tidepool-x64.dmg', plus:'Tidepool-Plus-x64.dmg'},
-    linux: {name:'Linux', os:'linux', type:'Linux x64', free:'Tidepool.AppImage', plus:'Tidepool-Plus.AppImage'}
+    windows: {name:'Windows', os:'windows', arch:'x64', format:'EXE', free:'Tidepool-Setup.exe', plus:'Tidepool-Plus-Setup.exe'},
+    mac: {name:'macOS', os:'mac', arch:'Apple silicon', format:'DMG', free:'Tidepool-arm64.dmg', plus:'Tidepool-Plus-arm64.dmg'},
+    intel: {name:'macOS', os:'mac', arch:'Intel', format:'DMG', free:'Tidepool-x64.dmg', plus:'Tidepool-Plus-x64.dmg'},
+    linux: {name:'Linux', os:'linux', arch:'x64', format:'AppImage', free:'Tidepool.AppImage', plus:'Tidepool-Plus.AppImage'}
   }
   const selectors = document.querySelectorAll('.platform-select')
   const hero = byId('hero-download')
   let selected = 'windows'
   let manual = false
+
+  const chooser = document.querySelector('.download-switch')
+  const toggle = byId('all-downloads')
+  const options = byId('download-options')
+  const rows = Object.entries(platforms).map(([key, target]) => {
+    const link = document.createElement('a')
+    link.dataset.platform = key
+    const icon = hero.querySelector('[data-os="' + target.os + '"]').cloneNode(true)
+    icon.removeAttribute('hidden')
+    const name = document.createElement('span')
+    name.textContent = target.name
+    const details = document.createElement('small')
+    details.textContent = target.arch + ' · ' + target.format
+    link.append(icon, name, details)
+    link.addEventListener('click', event => {
+      manual = true
+      choose(key)
+      showDownloads(false, true)
+      if (plan === 'Plus') {
+        event.preventDefault()
+        download()
+      }
+    })
+    options.append(link)
+    return link
+  })
+
+  function showDownloads(open, returnFocus = false) {
+    if (returnFocus) toggle.focus({preventScroll:true})
+    toggle.setAttribute('aria-expanded', String(open))
+    options.inert = !open
+    if (open && options.getBoundingClientRect().bottom + 16 > window.innerHeight) {
+      options.scrollIntoView({block:'nearest'})
+    }
+  }
+  toggle.addEventListener('click', () => showDownloads(options.inert))
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !options.inert) {
+      event.preventDefault()
+      showDownloads(false, true)
+    }
+  })
+  chooser.addEventListener('keydown', event => {
+    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return
+    if (options.inert && ['Home','End'].includes(event.key)) return
+    event.preventDefault()
+    if (options.inert) showDownloads(true)
+    const current = rows.indexOf(document.activeElement)
+    let next = current + (event.key === 'ArrowUp' ? -1 : 1)
+    if (event.key === 'Home') next = 0
+    if (event.key === 'End' || (current === -1 && event.key === 'ArrowUp')) next = rows.length - 1
+    rows[(next + rows.length) % rows.length].focus()
+  })
+  function dismissDownloads(event) {
+    if (!options.inert && !chooser.contains(event.target)) showDownloads(false)
+  }
+  document.addEventListener('pointerdown', dismissDownloads)
+  document.addEventListener('focusin', dismissDownloads)
+  window.addEventListener('blur', () => showDownloads(false))
+  chooser.hidden = false
 
   function choose(key) {
     if (!Object.hasOwn(platforms, key)) return
@@ -39,7 +101,8 @@
     for (const link of document.querySelectorAll('[data-free]')) link.href = release + target.free
     for (const label of document.querySelectorAll('[data-download-label]')) label.textContent = 'Download Free for ' + target.name
     for (const step of document.querySelectorAll('[data-guide]')) step.hidden = step.dataset.guide !== target.os
-    byId('file-type').textContent = target.type
+    byId('file-type').textContent = target.name + ' ' + target.arch
+    byId('file-ext').textContent = target.free.slice(target.free.lastIndexOf('.'))
     if (target.os === 'mac') byId('mac-file').textContent = target.free
     setPrimary()
     byId('plus-file').textContent = target.plus
@@ -52,6 +115,12 @@
     hero.href = plus ? '#account' : release + target.free
     byId('hero-label').textContent = (plus ? 'Download Plus for ' : 'Download for ') + target.name
     byId('checksum').href = release + (plus ? target.plus : target.free) + '.sha256'
+    for (const link of rows) {
+      const item = platforms[link.dataset.platform]
+      link.href = plus ? '#account' : release + item.free
+      link.setAttribute('aria-current', String(link.dataset.platform === selected))
+      link.setAttribute('aria-label', 'Download Tidepool ' + (plus ? 'Plus' : 'Free') + ' for ' + item.name + ' ' + item.arch + ', ' + item.format)
+    }
   }
 
   hero.addEventListener('click', event => {
@@ -83,7 +152,6 @@
       choose(control.value)
     })
   }
-  document.querySelector('.system').hidden = false
   document.querySelector('[href="#mac-help"]').addEventListener('click', () => { byId('mac-help').open = true })
   detectPlatform()
 
@@ -95,21 +163,19 @@
     byId('account-label').textContent = label
     byId('account-label').parentElement.setAttribute('aria-label', plan ? 'Open Tidepool ' + plan + ' account' : label)
     byId('account-title').textContent = member ? (plan ? 'Tidepool ' + plan : 'Your account')
-      : emailSent ? 'Check your email' : 'Sign in to Tidepool'
+      : 'Sign in to Tidepool'
     byId('account-intro').textContent = member ? (plus
       ? 'Run the Plus installer, then sign in with this account in the app to finish AI setup.'
       : plan ? 'You have the free Solana wallet. Manage your account in the desktop app to access Plus.'
         : 'Refresh access to check which edition is available.')
-      : emailSent ? 'If an account exists for ' + email.value + ', enter the one-time code from your email.' : welcome
+      : welcome
     byId('identity').textContent = member ? email.value : ''
     byId('member').hidden = !member
     byId('account-hint').hidden = member
     byId('free-download').hidden = plus
     byId('plus-download').hidden = !plus
-    form.hidden = member
-    email.disabled = byId('email-field').hidden = emailSent || member
-    code.disabled = byId('code-field').hidden = byId('code-options').hidden = !emailSent || member
-    byId('continue').textContent = emailSent ? 'Sign in' : 'Send code'
+    form.hidden = member || !canSignIn
+    email.disabled = password.disabled = form.hidden
     byId('access-note').textContent = plus ? 'Sign in again in the app to finish setup.'
       : plan === 'Free' ? 'Manage access in the desktop app.' : 'Requires an active Plus account.'
     for (const button of plusButtons) {
@@ -121,7 +187,7 @@
   function setBusy(value) {
     for (const button of dialog.querySelectorAll('button:not(.close)')) button.disabled = value
     dialog.querySelector('.platform-select').disabled = value
-    email.readOnly = code.readOnly = value
+    email.readOnly = password.readOnly = value
     dialog.setAttribute('aria-busy', String(value))
   }
 
@@ -129,24 +195,26 @@
     pending?.abort()
     pending = null
     setBusy(false)
-    message.textContent = code.value = ''
+    clearPassword()
+    message.textContent = ''
   }
 
   function clearSession() {
     cancel()
     clearTimeout(expiry)
     access = plan = email.value = ''
-    emailSent = false
     render()
   }
 
   async function post(path, body, signal, bearer = '') {
     const headers = {apikey, 'Content-Type': 'application/json'}
     if (bearer) headers.Authorization = 'Bearer ' + bearer
-    const response = await fetch(project + path, {
+    const request = fetch(project + path, {
       method: 'POST', headers, body: JSON.stringify(body), signal,
       credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'
     })
+    body = null
+    const response = await request
     signal.throwIfAborted()
     if (!response.ok) throw response.status
     if (response.status === 204) return
@@ -173,16 +241,17 @@
         return
       }
       if (status === 403 && access) plan = ''
-      message.textContent = status === 429 ? 'Please wait a minute before trying again.' : fallback
+      message.textContent = status === 429 ? 'Please wait a minute before trying again.'
+        : access && !plan ? 'Refresh access to check which edition is available.'
+          : fallback
     } finally {
       clearTimeout(timeout)
       if (pending === controller) {
         pending = null
         setBusy(false)
         render()
-        if (emailSent && !access) {
-          code.focus()
-          code.select()
+        if (dialog.open && !access) {
+          password.focus()
         } else if (dialog.open && access) {
           byId(plan === 'Plus' ? 'plus-download' : plan ? 'free-download' : 'refresh').focus()
         }
@@ -198,44 +267,58 @@
 
   function open() {
     if (!dialog.open) dialog.showModal()
-    if (window.top !== window.self) {
+    if (!canSignIn) {
       form.hidden = true
       message.textContent = 'Open tidepool.justloofy.dev directly to sign in.'
       return
     }
-    if (!access) (emailSent ? code : email).focus()
+    if (!access) email.focus()
     else byId(plan === 'Plus' ? 'plus-download' : 'refresh').focus()
   }
 
-  function send() {
-    if (window.top !== window.self || !email.validity.valid || access) return
-    code.value = ''
-    perform(async signal => {
-      await post('/auth/v1/otp', {email: email.value, create_user: false}, signal)
-      emailSent = true
-    }, 'Requesting code…', 'Could not send a code. Use an existing desktop account and try again.')
+  function showPassword(visible) {
+    password.type = visible ? 'text' : 'password'
+    reveal.textContent = visible ? 'Hide' : 'Show'
+    reveal.setAttribute('aria-label', visible ? 'Hide password' : 'Show password')
   }
+
+  function clearPassword() {
+    password.value = ''
+    showPassword(false)
+  }
+
+  reveal.addEventListener('click', () => showPassword(password.type === 'password'))
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) showPassword(false)
+  })
 
   form.addEventListener('submit', event => {
     event.preventDefault()
-    if (access) return
-    if (!emailSent) return send()
+    if (!canSignIn || !dialog.open || access || pending) {
+      clearPassword()
+      return
+    }
     perform(async signal => {
-      const result = await post('/auth/v1/verify', {email: email.value, token: code.value, type: 'email'}, signal)
+      // Submit directly to Supabase. Clear the input before waiting for the
+      // response, including on slow connections and authentication failures.
+      const request = post('/auth/v1/token?grant_type=password', {
+        email: email.value.trim(), password: password.value
+      }, signal)
+      clearPassword()
+      const result = await request
+      signal.throwIfAborted()
       if (typeof result?.access_token !== 'string' || !result.access_token || !(result.expires_in > 0)) throw Error()
       access = result.access_token
-      code.value = ''
-      emailSent = false
       expiry = setTimeout(() => {
         clearSession()
         if (dialog.open) {
-          message.textContent = 'Your sign-in has expired. Request another code.'
+          message.textContent = 'Your session has expired. Please sign in again.'
           email.focus()
         }
       }, Math.min(result.expires_in, 3600) * 1000)
       render()
       await status(signal)
-    }, 'Checking access…', 'Could not verify access. Check the code or refresh your account.')
+    }, 'Signing in…', 'Could not sign in. Check your email and password and try again.')
   })
 
   function download() {
@@ -254,11 +337,6 @@
   for (const button of document.querySelectorAll('[data-account]')) button.addEventListener('click', open)
   for (const button of plusButtons) button.addEventListener('click', download)
   byId('plus-download').addEventListener('click', download)
-  byId('resend').addEventListener('click', send)
-  byId('change').addEventListener('click', () => {
-    clearSession()
-    email.focus()
-  })
   byId('refresh').addEventListener('click', () => {
     perform(status, 'Checking access…', 'Could not check access. Please try again.')
   })
@@ -272,8 +350,17 @@
       })
     }
   })
-  byId('dismiss').addEventListener('click', () => dialog.close())
-  dialog.addEventListener('close', () => access ? cancel() : clearSession())
+  function dismiss() {
+    // Abort synchronously, before a pending login can complete on a closed dialog.
+    if (access) cancel()
+    else clearSession()
+    dialog.close()
+  }
+  byId('dismiss').addEventListener('click', dismiss)
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault()
+    dismiss()
+  })
   window.addEventListener('pagehide', clearSession)
   render()
 })()
